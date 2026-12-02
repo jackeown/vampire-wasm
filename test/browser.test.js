@@ -6,7 +6,7 @@ import { chromium } from 'playwright';
 
 const problem = 'fof(a,axiom,p(a)).\nfof(c,conjecture,p(a)).';
 
-test('proves a TPTP conjecture in an isolated browser worker', { timeout: 60_000 }, async () => {
+test('proves a TPTP conjecture and handles interactive input in the browser', { timeout: 60_000 }, async () => {
   const assets = {
     '/example/script.js': 'text/javascript',
     '/example/worker.js': 'text/javascript',
@@ -46,6 +46,29 @@ test('proves a TPTP conjecture in an isolated browser worker', { timeout: 60_000
 
       assert.equal(result.code, 0, result.stderr);
       assert.match(result.stdout, /SZS status Theorem/);
+
+      const interactive = await page.evaluate(async () => {
+        const { runVampireRaw } = await import('/example/script.js');
+        let cancel;
+        let requests = 0;
+        const tptp = 'cnf(a,axiom,p(X)|q(X)).\ncnf(b,axiom,~p(a)).\ncnf(c,negated_conjecture,~q(a)).';
+        const result = await runVampireRaw({
+          tptp,
+          args: '--manual_cs on --show_everything on --avatar off --time_limit 5',
+          onReady: ready => { cancel = ready.cancel; },
+          requestInput: () => {
+            requests += 1;
+            if (requests === 1) return 'not-an-id';
+            cancel();
+            return '';
+          },
+        });
+        return { result, requests };
+      });
+
+      assert.equal(interactive.requests, 2, JSON.stringify(interactive.result));
+      assert.match(interactive.result.stdout, /Invalid clause id 'not-an-id'/);
+      assert.equal(interactive.result.code, -1);
     } finally {
       await browser.close();
     }

@@ -6,6 +6,8 @@ Run the [Vampire theorem prover](https://github.com/vprover/vampire) in a browse
 npm install vampire-wasm
 ```
 
+The same tarball is available from [GitHub Releases](https://github.com/jackeown/vampire-wasm/releases).
+
 Serve the contents of `node_modules/vampire-wasm/dist/` together as static assets. For example, copy them into `public/vampire-runner/` and load the runner from a browser module:
 
 ```js
@@ -39,6 +41,14 @@ Bump `package.json` and the lockfile with `npm version <version> --no-git-tag-ve
 
 ## npm publishing
 
-For the initial publish, use the GitHub Actions release tarball with an authenticated npm maintainer account. Set up a GitHub Actions [trusted publisher](https://docs.npmjs.com/trusted-publishers/) for this repository and the `build.yml` workflow with direct publishing enabled. Set the GitHub Actions repository variable `NPM_PUBLISH` to `true` for automated npm releases on version tags.
+For the initial publish, use the GitHub Actions release tarball with an authenticated npm maintainer account. Download the tarball from the release, then run the following with a current npm CLI and write access to this GitHub repository.
+
+```sh
+npm publish vampire-wasm-0.1.0.tgz --access public
+npm trust github vampire-wasm --repo jackeown/vampire-wasm --file build.yml --allow-publish
+gh variable set NPM_PUBLISH --repo jackeown/vampire-wasm --body true
+```
+
+Later version tags publish automatically via the [trusted publisher](https://docs.npmjs.com/trusted-publishers/).
 
 Vampire's license and attribution ship in `dist/LICENCE` and `dist/AUTHORS`.
