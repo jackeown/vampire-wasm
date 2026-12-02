@@ -30,7 +30,7 @@ git --git-dir="$repo" worktree add --detach "$work/vampire" "$VAMPIRE_REF"
 
 mkdir "$work/dist"
 cp "$work/vampire/build-ems/"{vampire.js,vampire.wasm} "$work/dist/"
-cp src/{script,worker}.js vampire-version.env "$work/dist/"
+./scripts/stage-browser.sh "$work/dist"
 cp "$work/vampire/"{AUTHORS,LICENCE} "$work/dist/"
 if [[ -f "$work/vampire/cadical/LICENSE" ]]; then
   cp "$work/vampire/cadical/LICENSE" "$work/dist/CaDiCaL-LICENSE"

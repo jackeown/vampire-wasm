@@ -1,4 +1,4 @@
 /.cache/
 /dist/
-*.tgz
 /node_modules/
+/vampire-wasm.zip

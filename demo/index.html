@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vampire WASM</title>
+<style>
+  :root { color-scheme: light dark; font: 1rem system-ui; }
+  body { max-width: 48rem; margin: 3rem auto; padding: 0 1rem; }
+  textarea, input { box-sizing: border-box; display: block; width: 100%; margin: .4rem 0 1rem; font: 1rem monospace; }
+  textarea { min-height: 10rem; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>
+<h1>Vampire WASM</h1>
+<form>
+  <label for="problem">TPTP problem</label>
+  <textarea id="problem" required>fof(a, axiom, p(a)).
+fof(c, conjecture, p(a)).</textarea>
+  <label for="args">Vampire arguments</label>
+  <input id="args" value="--time_limit 5">
+  <button>Run Vampire</button>
+</form>
+<pre id="output" role="status"></pre>
+<script type="module">
+  import { runVampireRaw } from './script.js';
+
+  const form = document.querySelector('form');
+  const button = form.querySelector('button');
+  const output = document.querySelector('#output');
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    button.disabled = true;
+    output.textContent = 'Running…';
+    try {
+      if (!crossOriginIsolated) throw new Error('Start the bundled server with python3 serve.py.');
+      const { stdout, stderr, code } = await runVampireRaw({
+        tptp: form.querySelector('#problem').value,
+        args: form.querySelector('#args').value,
+        requestInput: (message) => prompt(message || 'Pick a clause:'),
+      });
+      output.textContent = [stdout, stderr, `(exit ${code})`].filter(Boolean).join('\n');
+    } catch (error) {
+      output.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+</script>
+</html>

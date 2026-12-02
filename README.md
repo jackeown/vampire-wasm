@@ -1,54 +1,82 @@
-# Vampire WASM
+<div align="center">
+  <img src="docs/logo.svg" alt="Vampire logo" width="140">
+  <h1>Vampire WASM</h1>
+  <p>Run the Vampire theorem prover in your browser.</p>
+  <a href="https://github.com/jackeown/vampire-wasm/releases/latest/download/vampire-wasm.zip"><strong>⬇️ Download browser bundle</strong></a>
+  ·
+  <a href="https://vprover.github.io/vampireGuide/docs/playground">🧪 Try the VampireGuide playground</a>
+</div>
 
-Run the [Vampire theorem prover](https://github.com/vprover/vampire) in a browser. The package includes the WebAssembly binary, Emscripten module, and a JavaScript runner that supports ordinary TPTP runs and interactive clause selection.
+<details open>
+<summary><strong>🚀 Run locally</strong></summary>
+
+Download and unzip the browser bundle. Open a terminal in the extracted folder and run:
 
 ```sh
-npm install vampire-wasm
+python3 serve.py
 ```
 
-The same tarball is available from [GitHub Releases](https://github.com/jackeown/vampire-wasm/releases).
+Open **http://127.0.0.1:8000** and click **Run Vampire**. The prefilled TPTP example returns `SZS status Theorem`. To use another port, pass `--port 8080`.
 
-Serve the contents of `node_modules/vampire-wasm/dist/` together as static assets. For example, copy them into `public/vampire-runner/` and load the runner from a browser module:
+</details>
 
-```js
-import { runVampireRaw } from '/vampire-runner/script.js';
+<details>
+<summary><strong>🌐 Embed Vampire in a site</strong></summary>
 
-const { stdout, stderr, code } = await runVampireRaw({
-  tptp: 'fof(a,axiom,p(a)).\nfof(c,conjecture,p(a)).',
-  args: '--time_limit 5',
-});
+Copy the four runtime files (`script.js`, `worker.js`, `vampire.js`, and `vampire.wasm`) together into a folder on your site, such as `/vampire/`. Include the license and attribution files when redistributing the bundle.
+
+```html
+<script type="module">
+  import { runVampireRaw } from '/vampire/script.js';
+
+  const { stdout, stderr, code } = await runVampireRaw({
+    tptp: 'fof(a, axiom, p(a)).\nfof(c, conjecture, p(a)).',
+    args: '--time_limit 5',
+  });
+  console.log({ stdout, stderr, code });
+</script>
 ```
 
-The runner accepts `onStdout`, `onStderr`, and `requestInput` callbacks. Pass `--manual_cs on --avatar off` for interactive clause selection and return the selected clause ID from `requestInput(prompt)`. `onReady` receives a worker handle with `cancel()`. Lower-level callers can load `vampire-wasm/module` from an asset-aware browser integration.
+Serve the page and runtime files from the same origin over HTTPS or localhost. Set these response headers on your site to enable WebAssembly threads:
 
-The pthread build requires a cross-origin isolated page. Serve the HTML with `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, and use `application/wasm` for the binary. Serve the worker and module assets from the page's origin.
+```http
+Cross-Origin-Opener-Policy: same-origin
+Cross-Origin-Embedder-Policy: require-corp
+```
 
-## Build and update
+Serve `vampire.wasm` with the `application/wasm` content type. The bundled local server handles the headers and content types.
 
-Install Git, CMake, Make, Node.js, and Emscripten using the version in `emsdk-version`. Activate Emscripten in your shell.
+</details>
+
+<details>
+<summary><strong>🎛️ Stream output and select clauses</strong></summary>
+
+Pass `onStdout(line)` and `onStderr(line)` to receive output as Vampire runs. For interactive clause selection, pass `--manual_cs on --show_everything on --avatar off` and provide a `requestInput(prompt)` callback that returns the selected clause ID as a string or a promise. The `onReady` callback receives a handle with `cancel()`.
+
+</details>
+
+<details>
+<summary><strong>🛠️ Build and update Vampire</strong></summary>
+
+Install Git, CMake, Make, Node.js 24 and the Emscripten version in [`emsdk-version`](emsdk-version). Activate Emscripten, then run:
 
 ```sh
 npm ci
 npm run build
 npx playwright install --only-shell chromium
 npm test
-npm pack
+python3 dist/serve.py
 ```
 
-To update Vampire, run `npm run pin-vampire -- <upstream-tag>`. This replaces the upstream commit pin with the commit resolved from that tag. A clean checkout of the pin is patched at build time. If upstream changes overlap the browser changes, refresh `scripts/vampire.patch` against the new commit and run the browser test. The initial pin preserves the exact post-v5.0.0 source commit used by VampireGuide.
+Run `npm run pin-vampire -- <upstream-tag>` to pin a new [Vampire release](https://github.com/vprover/vampire/releases). If upstream changes overlap the browser changes, refresh [the WASM patch](scripts/vampire.patch) against the new commit and rerun the browser tests.
 
-Bump `package.json` and the lockfile with `npm version <version> --no-git-tag-version`, commit the changes, and push the matching `v<version>` tag. GitHub Actions builds and tests the source, then uploads the same tarball to the GitHub release and, once enabled, to npm.
+Push a new `v*` tag to have GitHub Actions build, test, and publish `vampire-wasm.zip` to GitHub Releases. Each bundle records the exact upstream commit in `vampire-version.env`.
 
-## npm publishing
+</details>
 
-For the initial publish, use the GitHub Actions release tarball with an authenticated npm maintainer account. Download the tarball from the release, then run the following with a current npm CLI and write access to this GitHub repository.
+<details>
+<summary><strong>📜 License and attribution</strong></summary>
 
-```sh
-npm publish vampire-wasm-0.1.0.tgz --access public
-npm trust github vampire-wasm --repo jackeown/vampire-wasm --file build.yml --allow-publish
-gh variable set NPM_PUBLISH --repo jackeown/vampire-wasm --body true
-```
+The bundle includes [Vampire’s license](https://github.com/vprover/vampire/blob/master/LICENCE), its authors, and the CaDiCaL license.
 
-Later version tags publish automatically via the [trusted publisher](https://docs.npmjs.com/trusted-publishers/).
-
-Vampire's license and attribution ship in `dist/LICENCE` and `dist/AUTHORS`.
+</details>
