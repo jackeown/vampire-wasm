@@ -28,11 +28,14 @@ jobs:
       - run: npx playwright install --with-deps --only-shell chromium
       - run: npm test
       - name: Archive browser bundle
-        run: (cd dist && zip -q ../vampire-wasm.zip *)
+        run: (cd dist && zip -q vampire-wasm.zip *)
       - uses: actions/upload-artifact@v4
         with:
           name: browser-bundle
-          path: vampire-wasm.zip
+          path: |
+            dist/vampire-wasm.zip
+            dist/vampire.min.js
+            dist/vampire-version.env
           if-no-files-found: error
 
   github-release:
@@ -45,6 +48,6 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: browser-bundle
-      - run: gh release create "$GITHUB_REF_NAME" vampire-wasm.zip --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+      - run: gh release create "$GITHUB_REF_NAME" vampire.min.js vampire-wasm.zip vampire-version.env --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}

@@ -8,8 +8,8 @@
     "pin-vampire": "bash scripts/pin-vampire.sh"
   },
   "devDependencies": {
-    "playwright": "1.65.2",
-    "terser": "5.51.4"
+    "esbuild": "0.28.2",
+    "playwright": "1.65.2"
   },
   "private": true
 }

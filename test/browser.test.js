@@ -7,23 +7,17 @@ import { chromium } from 'playwright';
 const problem = 'fof(a,axiom,p(a)).\nfof(c,conjecture,p(a)).';
 
 test('proves a TPTP conjecture and handles interactive input in the browser', { timeout: 60_000 }, async () => {
-  const assets = {
-    '/example/script.js': 'text/javascript',
-    '/example/worker.js': 'text/javascript',
-    '/example/vampire.js': 'text/javascript',
-    '/example/vampire.wasm': 'application/wasm',
-  };
   const server = createServer(async (req, res) => {
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
     res.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
     if (req.url === '/') {
       res.writeHead(200, { 'Content-Type': 'text/html' });
       res.end('<!doctype html><title>Vampire WASM smoke test</title>');
-    } else if (Object.hasOwn(assets, req.url)) {
-      const file = new URL('../dist/' + req.url.split('/').pop(), import.meta.url);
+    } else if (req.url === '/example/vampire.min.js') {
+      const file = new URL('../dist/vampire.min.js', import.meta.url);
       try {
         const data = await readFile(file);
-        res.writeHead(200, { 'Content-Type': assets[req.url] });
+        res.writeHead(200, { 'Content-Type': 'text/javascript' });
         res.end(data);
       } catch {
         res.writeHead(404).end();
@@ -40,7 +34,7 @@ test('proves a TPTP conjecture and handles interactive input in the browser', { 
       const page = await browser.newPage();
       await page.goto(`http://127.0.0.1:${server.address().port}`);
       const result = await page.evaluate(async (tptp) => {
-        const { runVampireRaw } = await import('/example/script.js');
+        const { runVampireRaw } = await import('/example/vampire.min.js');
         return runVampireRaw({ tptp, args: '--time_limit 5' });
       }, problem);
 
@@ -48,7 +42,7 @@ test('proves a TPTP conjecture and handles interactive input in the browser', { 
       assert.match(result.stdout, /SZS status Theorem/);
 
       const interactive = await page.evaluate(async () => {
-        const { runVampireRaw } = await import('/example/script.js');
+        const { runVampireRaw } = await import('/example/vampire.min.js');
         let cancel;
         let requests = 0;
         const tptp = 'cnf(a,axiom,p(X)|q(X)).\ncnf(b,axiom,~p(a)).\ncnf(c,negated_conjecture,~q(a)).';

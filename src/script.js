@@ -1,3 +1,11 @@
+import { createVampire } from './runtime.js';
+import { installWorker } from './worker.js';
+
+if (typeof DedicatedWorkerGlobalScope !== 'undefined' &&
+    self instanceof DedicatedWorkerGlobalScope && self.name === 'vampire-runner') {
+  installWorker();
+}
+
 export function parseArgs(str) {
   const argv = [];
   let i = 0, cur = '', q = null;
@@ -59,7 +67,7 @@ function buildArgv(args) {
 }
 
 async function runVampireInWorker({ tptp, args, onStdout, onStderr, requestInput, onReady }) {
-  const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+  const worker = new Worker(import.meta.url, { type: 'module', name: 'vampire-runner' });
 
   const stdoutBuf = [];
   const stderrBuf = [];
@@ -154,7 +162,6 @@ export async function runVampireRaw({ tptp, args, onStdout, onStderr, requestInp
   if (typeof Worker !== 'undefined') {
     return runVampireInWorker({ tptp, args, onStdout, onStderr, requestInput, onReady });
   }
-  const createVampire = (await import('./vampire.js')).default;
 
   const stdoutBuf = [];
   const stderrBuf = [];
@@ -179,7 +186,6 @@ export async function runVampireRaw({ tptp, args, onStdout, onStderr, requestInp
   const Module = {
     noInitialRun: true,
     noExitRuntime: false,
-    locateFile: (path) => new URL(path, import.meta.url).href,
     print:  (s) => {
       const msg = String(s);
       stdoutBuf.push(msg);

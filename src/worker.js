@@ -1,3 +1,5 @@
+import { createVampire } from './runtime.js';
+
 let pendingInputResolve = null;
 
 function requestInput(prompt) {
@@ -7,29 +9,29 @@ function requestInput(prompt) {
   });
 }
 
-self.onmessage = (ev) => {
-  const msg = ev.data || {};
-  if (msg.type === 'input') {
-    if (pendingInputResolve) {
-      pendingInputResolve(String(msg.value ?? ''));
-      pendingInputResolve = null;
+export function installWorker() {
+  self.onmessage = (ev) => {
+    const msg = ev.data || {};
+    if (msg.type === 'input') {
+      if (pendingInputResolve) {
+        pendingInputResolve(String(msg.value ?? ''));
+        pendingInputResolve = null;
+      }
+      return;
     }
-    return;
-  }
-  if (msg.type === 'run') {
-    runOnce(msg).catch((e) => {
-      const detail = e?.stack || e?.message || String(e);
-      self.postMessage({ type: 'fatal', message: 'FATAL: ' + detail });
-    });
-  }
-};
+    if (msg.type === 'run') {
+      runOnce(msg).catch((e) => {
+        const detail = e?.stack || e?.message || String(e);
+        self.postMessage({ type: 'fatal', message: 'FATAL: ' + detail });
+      });
+    }
+  };
+}
 
 async function runOnce({ tptp, argv, interactive, enableReadline }) {
   const isInteractive = !!interactive;
   const canReadline = !!enableReadline;
   let inputPending = false;
-  const base = new URL('.', import.meta.url).href;
-  const createVampire = (await import('./vampire.js')).default;
 
   const stdoutBuf = [];
   const stderrBuf = [];
@@ -44,7 +46,6 @@ async function runOnce({ tptp, argv, interactive, enableReadline }) {
   const Module = {
     noInitialRun: true,
     noExitRuntime: isInteractive,
-    locateFile: (path) => base + path,
     print: (s) => {
       const msg = String(s);
       stdoutBuf.push(msg);
