@@ -32,10 +32,16 @@ fof(c, conjecture, p(a)).</textarea>
     output.textContent = 'Running…';
     try {
       if (!crossOriginIsolated) throw new Error('Start the bundled server with python3 serve.py.');
+      let cancel;
       const { stdout, stderr, code } = await runVampireRaw({
         tptp: form.querySelector('#problem').value,
         args: form.querySelector('#args').value,
-        requestInput: (message) => prompt(message || 'Pick a clause:'),
+        onReady: (handle) => { cancel = handle.cancel; },
+        requestInput: (message) => {
+          const answer = prompt(message || 'Pick a clause:');
+          if (answer === null) cancel();
+          return answer;
+        },
       });
       output.textContent = [stdout, stderr, `(exit ${code})`].filter(Boolean).join('\n');
     } catch (error) {
