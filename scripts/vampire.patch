@@ -1,0 +1,285 @@
+diff --git a/CASC/PortfolioMode.cpp b/CASC/PortfolioMode.cpp
+index c73b1f1db..1d8c86db1 100644
+--- a/CASC/PortfolioMode.cpp
++++ b/CASC/PortfolioMode.cpp
+@@ -23,6 +23,7 @@
+ #include "Lib/ScopedLet.hpp"
+ #include "Debug/TimeProfiling.hpp"
+ #include "Lib/Timer.hpp"
++#include "Lib/Random.hpp"
+ #include "Lib/Sys/Multiprocessing.hpp"
+ 
+ #include "Shell/Options.hpp"
+@@ -589,7 +590,7 @@ void PortfolioMode::runSlice(std::string sliceCode, int timeLimitInDeciseconds,
+     // addCommentSignForSZS(cout) << "runSlice - seed before setting: " << opt.randomSeed() << endl;
+     if (env.options->randomizeSeedForPortfolioWorkers()) {
+       // but here we want each worker to have their own seed
+-      opt.setRandomSeed(std::random_device()());
++      opt.setRandomSeed(Random::systemSeed());
+       // ... unless a strategy sets a seed explicitly, just below
+     }
+     if (scheduleRepeat && env.options->shuffleOnScheduleRepeats()) {
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 6230bd926..223fb3f2a 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -23,7 +23,16 @@ set(CMAKE_CXX_EXTENSIONS OFF)
+ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+ 
+ # we use threads, make sure we link the thread-support stuff
+-find_package(Threads REQUIRED)
++# For WebAssembly build, we need a workaround for threading:
++if(EMSCRIPTEN)
++  message(STATUS "Emscripten: stub Threads::Threads (single-threaded)")
++  add_library(Threads::Threads INTERFACE IMPORTED)
++  set(Threads_FOUND TRUE CACHE BOOL "" FORCE)
++  set(THREADS_PREFER_PTHREAD_FLAG FALSE CACHE BOOL "" FORCE)
++  set(CMAKE_THREAD_LIBS_INIT "" CACHE STRING "" FORCE)
++else()
++  find_package(Threads REQUIRED)
++endif()
+ link_libraries(Threads::Threads)
+ 
+ # set build type if not set
+@@ -32,10 +41,17 @@ if(NOT CMAKE_BUILD_TYPE)
+ endif()
+ message(STATUS "CMAKE_BUILD_TYPE: " ${CMAKE_BUILD_TYPE} " (options: Release (default), Debug, RelWithDebInfo)")
+ 
++# force static build in WebAssembly context
++if(EMSCRIPTEN)
++  set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
++endif()
++
+ option(BUILD_SHARED_LIBS "build Vampire with dynamic linking" ON)
+ if (NOT BUILD_SHARED_LIBS)
+   set(CMAKE_FIND_LIBRARY_SUFFIXES .a)
+-  set(CMAKE_EXE_LINKER_FLAGS -static)
++  if(NOT EMSCRIPTEN)
++    set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -static")
++  endif()
+ endif()
+ message(STATUS "BUILD_SHARED_LIBS: " ${BUILD_SHARED_LIBS})
+ 
+@@ -246,7 +262,7 @@ if (GIT_IS_REPOSITORY STREQUAL true)
+   # VAMPIRE_VERSION_NUMBER and CMAKE_BUILD_TYPE used by version.cpp.in through
+   # ConfigureGitVersionCpp.cmake
+   add_custom_target(update_git_version ALL
+-    COMMAND cmake -DVAMPIRE_SOURCE_DIR=${CMAKE_SOURCE_DIR}
++    COMMAND ${CMAKE_COMMAND} -DVAMPIRE_SOURCE_DIR=${CMAKE_SOURCE_DIR}
+                   -DVAMPIRE_VERSION_NUMBER=${VAMPIRE_VERSION_NUMBER}
+                   -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
+                   -P ${CMAKE_SOURCE_DIR}/cmake/ConfigureGitVersionCpp.cmake
+diff --git a/Kernel/TermOrderingDiagram.hpp b/Kernel/TermOrderingDiagram.hpp
+index f6830cf25..498b993bf 100644
+--- a/Kernel/TermOrderingDiagram.hpp
++++ b/Kernel/TermOrderingDiagram.hpp
+@@ -142,10 +142,12 @@ protected:
+     Branch& getBranch(Ordering::Result r);
+ 
+     // We need all this data to be of the same size
++#ifndef __EMSCRIPTEN__
+     static_assert(sizeof(uint64_t) == sizeof(Branch));
+     static_assert(sizeof(uint64_t) == sizeof(TermList));
+     static_assert(sizeof(uint64_t) == sizeof(void*));
+     static_assert(sizeof(uint64_t) == sizeof(int64_t));
++#endif
+ 
+     // Tag specific data
+     union {
+diff --git a/Lib/Random.hpp b/Lib/Random.hpp
+index 8c00e9403..d90bd234e 100644
+--- a/Lib/Random.hpp
++++ b/Lib/Random.hpp
+@@ -77,9 +77,18 @@ public:
+   inline static unsigned seed() { return _seed; }
+ 
+   /** Try hard to set the seed to something non-deterministic random. */
+-  inline static void resetSeed ()
++    inline static unsigned systemSeed()
+   {
+-    setSeed(std::random_device()());
++#ifdef __EMSCRIPTEN__
++    return static_cast<unsigned>(std::time(nullptr));
++#else
++    return std::random_device()();
++#endif
++  }
++
++inline static void resetSeed ()
++  {
++    setSeed(systemSeed());
+   }
+ }; // class Random
+ 
+diff --git a/Lib/Timer.cpp b/Lib/Timer.cpp
+index f9e8dc4c0..345980360 100644
+--- a/Lib/Timer.cpp
++++ b/Lib/Timer.cpp
+@@ -58,7 +58,15 @@ enum LimitType {
+ // (the recursive bit allows us to be overprotective
+ // and call disableLimitEnforcement more than once (from the main thread)
+ // without the consequence of locking ourselves)
++#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
++struct DummyMutex {
++  void lock() {}
++  void unlock() {}
++};
++static DummyMutex EXIT_LOCK;
++#else
+ static std::recursive_mutex EXIT_LOCK;
++#endif
+ 
+ // called by timer_thread to exit the entire process
+ // functions called here should be thread-safe
+@@ -147,7 +155,9 @@ void reinitialise(bool tryInitInstructionLimiting) {
+   //
+   // I am not sure of the semantics of placement-new for std::recursive_mutex,
+   // but nobody else seems to be either - if you know, tell me! - Michael
++  #if !defined(__EMSCRIPTEN__) || defined(__EMSCRIPTEN_PTHREADS__)
+   ::new (&EXIT_LOCK) std::recursive_mutex;
++#endif
+ 
+   START_TIME = std::chrono::steady_clock::now();
+ 
+diff --git a/Saturation/ManCSPassiveClauseContainer.cpp b/Saturation/ManCSPassiveClauseContainer.cpp
+index b680203aa..38fe46dfa 100644
+--- a/Saturation/ManCSPassiveClauseContainer.cpp
++++ b/Saturation/ManCSPassiveClauseContainer.cpp
+@@ -13,6 +13,8 @@
+  */
+ #include <iostream>
+ #include <algorithm>
++#include <stdexcept>
++#include "Lib/WebInteractive.hpp"
+ #include "ManCSPassiveClauseContainer.hpp"
+ #include "Lib/VirtualIterator.hpp"
+ 
+@@ -49,8 +51,16 @@ Clause* ManCSPassiveClauseContainer::popSelected()
+     // ask user to pick a clause id
+     std::cout << "Pick a clause:\n";
+     std::string id;
+-    std::cin >> id;
+-    unsigned selectedId = std::stoi(id);
++    if (!Lib::Web::readInteractiveLine(id)) {
++      throw std::runtime_error("No input available for clause selection");
++    }
++    unsigned selectedId = 0;
++    try {
++      selectedId = std::stoul(id);
++    } catch (const std::exception&) {
++      std::cout << "User error: Invalid clause id '" << id << "'!" << std::endl;
++      continue;
++    }
+ 
+     // search clause with that id
+     selectedClauseIt = std::find_if(clauses.begin(), clauses.end(), 
+diff --git a/Shell/Options.cpp b/Shell/Options.cpp
+index 890c9ab0f..b5107005c 100644
+--- a/Shell/Options.cpp
++++ b/Shell/Options.cpp
+@@ -2972,7 +2972,7 @@ void Options::sampleStrategy(const std::string& strategySamplerFilename, DHMap<s
+ 
+   // our local randomizing engine (randomly seeded)
+   auto rng = _randomStrategySeed.actualValue == 0
+-    ? std::mt19937((std::random_device())())
++    ? std::mt19937(Random::systemSeed())
+     : std::mt19937(_randomStrategySeed.actualValue);
+ 
+   std::string line; // parsed lines
+diff --git a/cmake/sources.cmake b/cmake/sources.cmake
+index 025d43567..3d4c6cc31 100644
+--- a/cmake/sources.cmake
++++ b/cmake/sources.cmake
+@@ -524,6 +524,7 @@ set(SOURCES
+     Lib/System.hpp
+     Lib/Timer.cpp
+     Lib/Timer.hpp
++    Lib/WebInteractive.cpp
+     Lib/TriangularArray.hpp
+     Lib/TypeList.hpp
+     Lib/Vector.hpp
+diff --git a/vampire.cpp b/vampire.cpp
+index 115852afb..46a023360 100644
+--- a/vampire.cpp
++++ b/vampire.cpp
+@@ -59,6 +59,7 @@
+ #include "Saturation/SaturationAlgorithm.hpp"
+ 
+ #include "FMB/ModelCheck.hpp"
++#include "Lib/WebInteractive.hpp"
+ 
+ using namespace std;
+ 
+@@ -566,7 +567,7 @@ void interactiveMetamode()
+ 
+   while (true) {
+     std::string line;
+-    if (!getline(cin, line) || line.rfind("exit",0) == 0) {
++    if (!Lib::Web::readInteractiveLine(line) || line.rfind("exit",0) == 0) {
+       cout << "Bye." << endl;
+       break;
+     } else if (line.rfind("run",0) == 0) {
+diff --git a/Lib/WebInteractive.cpp b/Lib/WebInteractive.cpp
+new file mode 100644
+index 000000000..8ab4f7144
+--- /dev/null
++++ b/Lib/WebInteractive.cpp
+@@ -0,0 +1,18 @@
++#include "Lib/WebInteractive.hpp"
++
++#ifdef __EMSCRIPTEN__
++#include <emscripten.h>
++
++extern "C" {
++EM_ASYNC_JS(char*, vampire_async_readline, (const char* prompt), {
++  if (typeof Module.vampireReadline !== 'function') { return 0; }
++  const text = prompt ? UTF8ToString(prompt) : "";
++  const response = await Module.vampireReadline(text);
++  if (response === undefined || response === null) { return 0; }
++  const len = lengthBytesUTF8(response) + 1;
++  const buf = _malloc(len);
++  stringToUTF8(response, buf, len);
++  return buf;
++});
++}
++#endif
+diff --git a/Lib/WebInteractive.hpp b/Lib/WebInteractive.hpp
+new file mode 100644
+index 000000000..99243d8b4
+--- /dev/null
++++ b/Lib/WebInteractive.hpp
+@@ -0,0 +1,34 @@
++#pragma once
++
++#include <string>
++#include <iostream>
++
++#ifdef __EMSCRIPTEN__
++#include <cstdlib>
++#include <emscripten.h>
++extern "C" char* vampire_async_readline(const char* prompt);
++#endif
++
++namespace Lib {
++namespace Web {
++
++/**
++ * Read a line from either std::cin (native) or the web input hook (WASM).
++ * Returns false on EOF.
++ */
++inline bool readInteractiveLine(std::string& out, const std::string& prompt = "")
++{
++#ifdef __EMSCRIPTEN__
++  char* res = vampire_async_readline(prompt.c_str());
++  if (!res) { return false; }
++  out.assign(res);
++  std::free(res);
++  return true;
++#else
++  if (!prompt.empty()) { std::cout << prompt; }
++  return static_cast<bool>(std::getline(std::cin, out));
++#endif
++}
++
++} // namespace Web
++} // namespace Lib

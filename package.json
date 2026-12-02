@@ -1,0 +1,25 @@
+{
+  "name": "vampire-wasm",
+  "version": "0.1.0",
+  "description": "Browser WebAssembly build of the Vampire theorem prover",
+  "license": "SEE LICENSE IN dist/LICENCE",
+  "type": "module",
+  "repository": "github:jackeown/vampire-wasm",
+  "exports": {
+    ".": "./dist/script.js",
+    "./module": "./dist/vampire.js",
+    "./dist/*": "./dist/*"
+  },
+  "files": [
+    "dist/"
+  ],
+  "scripts": {
+    "build": "bash scripts/build.sh",
+    "test": "node --test test/*.test.js",
+    "pin-vampire": "bash scripts/pin-vampire.sh",
+    "prepack": "test -s dist/vampire.wasm && test -s dist/vampire.js"
+  },
+  "devDependencies": {
+    "playwright": "1.65.2"
+  }
+}
